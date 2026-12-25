@@ -1,0 +1,12 @@
+{
+  "name": "orapa-mine",
+  "version": "1.0.0",
+  "description": "Orapa Mine : jeu de déduction (rayons et gemmes) en solo contre un bot ou à deux en local.",
+  "private": true,
+  "scripts": {
+    "test": "node tests/engine.test.js",
+    "levels": "node tools/generate-levels.js",
+    "start": "python3 -m http.server 8000"
+  },
+  "license": "MIT"
+}

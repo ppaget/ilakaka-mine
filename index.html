@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#151a2b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Orapa Mine" />
+  <meta name="description" content="Orapa Mine : retrouvez les gemmes cachées en envoyant des rayons. Solo contre le bot ou à deux en local." />
+  <title>Orapa Mine</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <button class="brand" data-go="home" aria-label="Accueil">
+      <img src="assets/icon.svg" alt="" width="28" height="28" />
+      <span>ORAPA MINE</span>
+    </button>
+    <nav>
+      <button data-go="levels">Solo</button>
+      <button data-go="duo-setup">Duo</button>
+      <button data-go="dashboard">Stats</button>
+      <button data-go="rules">Règles</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ============================== Accueil -->
+    <section id="view-home" class="view">
+      <div class="hero">
+        <div class="hero-gems" id="hero-gems" aria-hidden="true"></div>
+        <h1>Orapa Mine</h1>
+        <p class="tagline">Envoie des ondes dans la mine, interprète les échos et retrouve les cinq gemmes cachées.</p>
+      </div>
+
+      <div class="player-card card">
+        <label for="player-select">Joueur</label>
+        <div class="row">
+          <select id="player-select"></select>
+          <button class="btn ghost" id="btn-new-player">+ Nouveau</button>
+        </div>
+      </div>
+
+      <div id="resume-box" class="card resume" hidden>
+        <div>
+          <strong>Partie en cours</strong>
+          <span id="resume-text"></span>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-resume">Reprendre</button>
+          <button class="btn ghost" id="btn-discard">Abandonner</button>
+        </div>
+      </div>
+
+      <div class="modes">
+        <button class="mode-card" data-go="levels">
+          <span class="mode-icon">🤖</span>
+          <strong>Solo contre le bot</strong>
+          <span>Le bot cache ses gemmes. 60 mines classées par difficulté.</span>
+        </button>
+        <button class="mode-card" data-go="duo-setup">
+          <span class="mode-icon">👥</span>
+          <strong>Duo en local</strong>
+          <span>Chacun cache sa mine et cherche celle de l'autre, sur le même appareil.</span>
+        </button>
+        <button class="mode-card" data-go="dashboard">
+          <span class="mode-icon">📊</span>
+          <strong>Tableau de bord</strong>
+          <span>Scores, progression et performances des joueurs.</span>
+        </button>
+        <button class="mode-card" data-go="rules">
+          <span class="mode-icon">📖</span>
+          <strong>Règles</strong>
+          <span>Placement des gemmes, rayons et mélange des couleurs.</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ============================== Choix du niveau -->
+    <section id="view-levels" class="view" hidden>
+      <div class="view-head">
+        <h2>Mode solo</h2>
+        <p class="muted">La difficulté d'une mine = le nombre minimum de questions nécessaires pour la déduire avec certitude (estimé par le solveur). Fais aussi bien que le bot pour obtenir ★★★.</p>
+        <button class="btn" id="btn-random-solo">🎲 Mine aléatoire</button>
+      </div>
+      <div id="levels-list"></div>
+    </section>
+
+    <!-- ============================== Partie (prospecteur) -->
+    <section id="view-game" class="view" hidden>
+      <div class="game-head">
+        <div>
+          <h2 id="game-title">Partie</h2>
+          <p id="game-sub" class="muted"></p>
+        </div>
+        <div class="counter" aria-live="polite"><span id="q-count">0</span><small>questions</small></div>
+      </div>
+
+      <div class="game-layout">
+        <div class="board-col">
+          <div id="answer-card" class="answer-card" aria-live="polite">Touche un numéro ou une lettre du bord pour envoyer un rayon.</div>
+          <div id="game-board"></div>
+          <div id="action-bar" class="action-bar" hidden></div>
+          <div class="toolbar" id="game-tools"></div>
+        </div>
+        <aside class="side-col">
+          <div class="card">
+            <div class="row between">
+              <h3>Questions</h3>
+              <span class="muted small" id="history-hint"></span>
+            </div>
+            <ol id="history" class="history" reversed></ol>
+          </div>
+          <div class="card" id="game-actions"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============================== Duo : configuration -->
+    <section id="view-duo-setup" class="view" hidden>
+      <div class="view-head">
+        <h2>Duo en local</h2>
+        <p class="muted">Chacun place ses gemmes à l'abri du regard de l'autre, puis vous cherchez à tour de rôle la mine adverse. Une question par tour ; une proposition fausse fait perdre immédiatement.</p>
+      </div>
+      <form id="duo-form" class="card form">
+        <label>Joueur 1 <input id="duo-p1" list="players-list" required maxlength="24" /></label>
+        <label>Joueur 2 <input id="duo-p2" list="players-list" required maxlength="24" /></label>
+        <datalist id="players-list"></datalist>
+        <label class="check"><input type="checkbox" id="duo-difficulty" checked /> Proposer le calcul de difficulté de ma mine pendant le placement</label>
+        <label class="check"><input type="checkbox" id="duo-random-first" checked /> Tirer au sort le premier joueur</label>
+        <button class="btn primary" type="submit">Commencer</button>
+      </form>
+    </section>
+
+    <!-- ============================== Duo : placement -->
+    <section id="view-place" class="view" hidden>
+      <div class="game-head">
+        <div>
+          <h2 id="place-title">Place tes gemmes</h2>
+          <p class="muted">Choisis une gemme, tourne-la (⟳ ou touche R), puis touche la grille. Les gemmes ne peuvent se toucher que par un coin.</p>
+        </div>
+      </div>
+      <div class="game-layout">
+        <div class="board-col">
+          <div id="place-board"></div>
+          <div class="toolbar" id="place-tools"></div>
+        </div>
+        <aside class="side-col">
+          <div class="card">
+            <h3>Validité</h3>
+            <ul id="place-errors" class="errors"></ul>
+          </div>
+          <div class="card" id="place-difficulty-card">
+            <h3>Difficulté de ma mine</h3>
+            <p class="muted small">Nombre minimum de questions qu'il faudrait à ton adversaire pour la déduire.</p>
+            <div id="place-difficulty"></div>
+            <button class="btn ghost" id="btn-difficulty">Calculer</button>
+          </div>
+          <div class="card stack">
+            <button class="btn ghost" id="btn-place-random">🎲 Placement aléatoire</button>
+            <button class="btn ghost" id="btn-place-clear">Tout retirer</button>
+            <button class="btn primary" id="btn-place-done" disabled>Valider ma mine</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============================== Passage de l'appareil -->
+    <section id="view-handoff" class="view handoff" hidden>
+      <div class="handoff-box">
+        <div class="handoff-icon">🔒</div>
+        <h2 id="handoff-title">Passe l'appareil</h2>
+        <p id="handoff-text" class="muted"></p>
+        <button class="btn primary big" id="btn-handoff">Je suis prêt·e</button>
+      </div>
+    </section>
+
+    <!-- ============================== Tableau de bord -->
+    <section id="view-dashboard" class="view" hidden>
+      <div class="view-head row between wrap">
+        <h2>Tableau de bord</h2>
+        <label class="inline">Joueur <select id="dash-player"></select></label>
+      </div>
+      <div id="dash-content"></div>
+      <div class="card row wrap data-tools">
+        <button class="btn ghost" id="btn-export">⬇︎ Exporter les données</button>
+        <label class="btn ghost file">⬆︎ Importer<input type="file" id="file-import" accept="application/json,.json" hidden /></label>
+        <button class="btn danger ghost" id="btn-reset">Tout effacer</button>
+      </div>
+    </section>
+
+    <!-- ============================== Règles -->
+    <section id="view-rules" class="view" hidden>
+      <div class="view-head"><h2>Règles</h2></div>
+      <div id="rules-content" class="rules"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    Projet de fan non officiel et open source, sans lien avec Gameology ni Miraludo. Orapa Mine © Junghee Choi &amp; Wanjin Gill.
+  </footer>
+
+  <!-- Fenêtre de résultat -->
+  <dialog id="dialog" class="dialog">
+    <div id="dialog-content"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="js/engine.js"></script>
+  <script src="js/solver.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/board.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
