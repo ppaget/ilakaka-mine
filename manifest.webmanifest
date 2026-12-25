@@ -1,0 +1,15 @@
+{
+  "name": "Ilakaka Mine",
+  "short_name": "Ilakaka",
+  "description": "Jeu de déduction : retrouve les gemmes cachées en envoyant des rayons. Inspiré d'Orapa Mine.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ecebe6",
+  "theme_color": "#ecebe6",
+  "icons": [
+    { "src": "assets/apple-touch-icon.png?v=2", "sizes": "180x180", "type": "image/png" },
+    { "src": "assets/icon-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -16,15 +16,48 @@
   const key = (r, c) => r + "," + c;
 
   // =============================================================== Routeur
+  // Chaque écran principal a son adresse (#solo, #stats…) dans l'historique du navigateur :
+  // le bouton « retour » reste dans le site et un rechargement garde l'écran.
+  // Les écrans de partie (placement, passage d'appareil, partie, salle d'attente) partagent UNE
+  // seule entrée « #partie » : revenir en arrière quitte la partie (sauvegardée) sans jamais
+  // réafficher une étape précédente, par exemple la mine du joueur d'avant en duo local.
+  const PLAY_VIEWS = new Set(["game", "place", "handoff", "lobby"]);
+  const HASH_OF = { levels: "solo", "duo-setup": "duo", online: "en-ligne", dashboard: "stats", rules: "regles" };
+  const VIEW_OF = Object.fromEntries(Object.entries(HASH_OF).map(([v, h]) => [h, v]));
   let currentView = "home";
-  function go(view) {
+  let lastPlayView = null;
+  function go(view, opts) {
+    opts = opts || {};
+    const prev = currentView;
     currentView = view;
+    if (PLAY_VIEWS.has(view)) lastPlayView = view;
     $$(".view").forEach((v) => (v.hidden = v.id !== "view-" + view));
     $$(".topbar nav button").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
     const render = { home: renderHome, levels: renderLevels, dashboard: renderDashboard, rules: renderRules, "duo-setup": renderDuoSetup, online: renderOnline }[view];
     if (render) render();
+    if (!opts.fromHistory) {
+      const hash = PLAY_VIEWS.has(view) ? "#partie" : HASH_OF[view] ? "#" + HASH_OF[view] : "";
+      const url = location.pathname + location.search + hash;
+      const same = view === prev || (PLAY_VIEWS.has(view) && PLAY_VIEWS.has(prev));
+      if (opts.replace || same) history.replaceState({ view }, "", url);
+      else history.pushState({ view }, "", url);
+    }
     window.scrollTo(0, 0);
   }
+  window.addEventListener("popstate", (ev) => {
+    const d = $("#dialog");
+    if (d.open) d.close();
+    const view = (ev.state && ev.state.view) || VIEW_OF[location.hash.slice(1)] || "home";
+    if (PLAY_VIEWS.has(view)) {
+      // « Suivant » vers une partie quittée : on la réaffiche telle qu'elle était.
+      if (!G || !lastPlayView) return go("home", { replace: true });
+      go(lastPlayView, { fromHistory: true });
+      if (lastPlayView === "game") renderGame();
+      else if (lastPlayView === "place") renderPlace();
+      return;
+    }
+    go(view, { fromHistory: true });
+  });
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-go]");
     if (b) go(b.dataset.go);
@@ -1725,9 +1758,8 @@
   // =============================================================== Démarrage
   const joinMatch = /rejoindre=([A-Za-z0-9]+)/.exec(location.hash);
   if (joinMatch) {
-    history.replaceState(null, "", location.pathname + location.search);
-    go("online");
+    go("online", { replace: true });
     $("#net-code").value = NET.normalizeCode(joinMatch[1]);
     toast("Indique ton nom puis touche « Rejoindre ».");
-  } else go("home");
+  } else go(VIEW_OF[location.hash.slice(1)] || "home", { replace: true });
 })();
