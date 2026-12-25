@@ -3,8 +3,9 @@
 Jeu de déduction pour navigateur, **inspiré du jeu de société _Orapa Mine_** de Junghee Choi & Wanjin Gill.
 Retrouve la position de 5 gemmes cachées dans une mine de 10 × 8 cases en envoyant des rayons depuis le bord.
 
-Le nom vient d'**Ilakaka**, à Madagascar, l'un des plus grands gisements de saphirs au monde :
-c'est pour cela que le bleu saphir domine l'interface.
+**Ilakaka**: l'un des plus grands gisements de saphirs au monde, situé à Madagascar.
+
+## Modes de jeux
 
 - **Solo contre le bot** : 60 mines pré-calculées, classées en 4 niveaux (Facile, Moyen, Difficile, Expert)
   selon le nombre minimum de questions nécessaires pour les déduire. ★★★ si tu fais aussi bien que le bot.
@@ -19,7 +20,7 @@ c'est pour cela que le bleu saphir domine l'interface.
 
 **Jouer en ligne :** <https://ppaget.github.io/ilakaka-mine/>
 
-## ⚠️ Avertissement : projet non officiel
+## Avertissement : projet non officiel
 
 - **Ilakaka Mine est un hommage non officiel, gratuit et sans but commercial** au jeu de société
   _Orapa Mine_, créé par **Junghee Choi & Wanjin Gill** et édité par **Gameology** (et **Miraludo** pour l'édition française).
@@ -33,9 +34,6 @@ c'est pour cela que le bleu saphir domine l'interface.
 - **Ayants droit :** si vous êtes l'auteur ou l'éditeur d'_Orapa Mine_ et que ce projet vous pose problème,
   ouvrez une issue sur ce dépôt : il sera modifié ou retiré rapidement.
 - Si le jeu vous plaît, **achetez la boîte** : _Orapa Mine_ est bien plus beau sur une table, avec ses vraies pièces.
-
-La direction artistique (toile brute, étiquettes noires cousues, ombres dures, fluo) s'inspire librement de l'esthétique
-« industrielle recyclée » ; elle n'utilise aucun nom, logo ni police d'une marque existante.
 
 ## Jouer
 
