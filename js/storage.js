@@ -1,11 +1,12 @@
 /*
- * Orapa Mine — sauvegarde locale (localStorage) des joueurs, scores, progression
+ * Ilakaka Mine — sauvegarde locale (localStorage) des joueurs, scores, progression
  * et parties en cours. Les données restent sur l'appareil ; l'export JSON permet
  * de les transférer (ex. du Mac vers l'iPhone).
  */
 (function (root) {
   "use strict";
-  const KEY = "orapa-mine-v1";
+  const KEY = "ilakaka-mine-v1";
+  const OLD_KEY = "orapa-mine-v1"; // ancien nom du jeu : sauvegarde reprise automatiquement
 
   const empty = () => ({
     version: 1,
@@ -18,9 +19,21 @@
 
   let data = load();
 
+  // Un autre onglet a modifié la sauvegarde : on la relit pour ne pas l'écraser.
+  if (root.addEventListener)
+    root.addEventListener("storage", (e) => {
+      if (e.key === KEY) data = load();
+    });
+
   function load() {
     try {
-      const raw = root.localStorage && root.localStorage.getItem(KEY);
+      const ls = root.localStorage;
+      let raw = ls && ls.getItem(KEY);
+      if (!raw && ls && ls.getItem(OLD_KEY)) {
+        raw = ls.getItem(OLD_KEY);
+        ls.setItem(KEY, raw);
+        ls.removeItem(OLD_KEY);
+      }
       if (!raw) return empty();
       return Object.assign(empty(), JSON.parse(raw));
     } catch (e) {
@@ -47,6 +60,7 @@
       return data.currentPlayer;
     },
     setCurrentPlayer(name) {
+      data = load(); // relire : un autre onglet a pu écrire entre-temps
       name = String(name || "").trim();
       if (!name) return;
       if (!data.players.includes(name)) data.players.push(name);
@@ -54,6 +68,7 @@
       save();
     },
     ensurePlayer(name) {
+      data = load(); // relire : un autre onglet a pu écrire entre-temps
       name = String(name || "").trim();
       if (name && !data.players.includes(name)) {
         data.players.push(name);
@@ -67,6 +82,7 @@
 
     // ---- Parties terminées
     addGame(game) {
+      data = load(); // relire : un autre onglet a pu écrire entre-temps
       game.id = Date.now() + "-" + Math.random().toString(36).slice(2, 7);
       game.date = new Date().toISOString();
       data.games.push(game);
@@ -82,6 +98,7 @@
       return data.progress[player || data.currentPlayer] || {};
     },
     recordLevel(player, levelId, questions, stars, won) {
+      data = load(); // relire : un autre onglet a pu écrire entre-temps
       const p = (data.progress[player] = data.progress[player] || {});
       const cur = p[levelId] || { best: null, stars: 0, wins: 0, plays: 0 };
       cur.plays++;
@@ -97,6 +114,7 @@
 
     // ---- Partie en cours
     saveCurrent(state) {
+      data = load(); // relire : un autre onglet a pu écrire entre-temps
       data.current = state;
       save();
     },
@@ -104,6 +122,7 @@
       return data.current;
     },
     clearCurrent() {
+      data = load(); // relire : un autre onglet a pu écrire entre-temps
       data.current = null;
       save();
     },
@@ -141,5 +160,5 @@
     },
   };
 
-  root.OrapaStorage = Storage;
+  root.IlakakaStorage = Storage;
 })(typeof self !== "undefined" ? self : this);

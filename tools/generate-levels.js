@@ -46,7 +46,7 @@ const out =
   "// layout : [orientation, ligne, colonne] pour W1 (grand triangle blanc), W2 (losange), R, J, B.\n" +
   "(function (root) {\n  const LEVELS = " +
   JSON.stringify(levels) +
-  ";\n  if (typeof module === \"object\" && module.exports) module.exports = LEVELS;\n  else root.ORAPA_LEVELS = LEVELS;\n})(typeof self !== \"undefined\" ? self : this);\n";
+  ";\n  if (typeof module === \"object\" && module.exports) module.exports = LEVELS;\n  else root.ILAKAKA_LEVELS = LEVELS;\n})(typeof self !== \"undefined\" ? self : this);\n";
 fs.writeFileSync(path.join(__dirname, "..", "js", "levels.js"), out);
 console.log(`\n${levels.length} mines écrites dans js/levels.js`);
 for (const lvl of S.LEVELS) console.log(`  ${lvl.name} : ${levels.filter((l) => l.level === lvl.id).length}`);

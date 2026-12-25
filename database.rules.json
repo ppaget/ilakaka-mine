@@ -1,0 +1,51 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && $code.matches(/^[A-Z0-9]{6}$/) && newData.child('players/p0/uid').val() === auth.uid && !newData.child('players/p1').exists()",
+        "players": {
+          "p0": {
+            ".write": "auth != null && data.child('uid').val() === auth.uid",
+            "uid": { ".validate": "newData.val() === auth.uid" },
+            "name": { ".validate": "newData.isString() && newData.val().length <= 24" },
+            "hash": { ".validate": "newData.isString() && newData.val().length === 64" }
+          },
+          "p1": {
+            ".write": "auth != null && (!data.exists() || data.child('uid').val() === auth.uid)",
+            ".validate": "newData.child('uid').val() === auth.uid",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 24" },
+            "hash": { ".validate": "newData.isString() && newData.val().length === 64" }
+          }
+        },
+        "status": {
+          ".write": "auth != null && (newData.parent().child('players/p0/uid').val() === auth.uid || newData.parent().child('players/p1/uid').val() === auth.uid)",
+          ".validate": "newData.isString() && newData.val().matches(/^(waiting|placing|play|final|over)$/)"
+        },
+        "first": {
+          ".write": "auth != null && !data.exists() && newData.parent().child('players/p1/uid').val() === auth.uid",
+          ".validate": "newData.val() === 0 || newData.val() === 1"
+        },
+        "turn": {
+          ".write": "auth != null && (newData.parent().child('players/p0/uid').val() === auth.uid || newData.parent().child('players/p1/uid').val() === auth.uid)",
+          ".validate": "newData.val() === 0 || newData.val() === 1"
+        },
+        "updatedAt": {
+          ".write": "auth != null && (newData.parent().child('players/p0/uid').val() === auth.uid || newData.parent().child('players/p1/uid').val() === auth.uid)"
+        },
+        "result": {
+          ".write": "auth != null && (newData.parent().child('players/p0/uid').val() === auth.uid || newData.parent().child('players/p1/uid').val() === auth.uid)"
+        },
+        "moves": {
+          "$id": {
+            ".write": "auth != null && (newData.parent().parent().child('players/p0/uid').val() === auth.uid || newData.parent().parent().child('players/p1/uid').val() === auth.uid)",
+            "type": { ".validate": "newData.isString() && newData.val().matches(/^(beam|cell|propose)$/)" },
+            "by": { ".validate": "newData.val() === 0 || newData.val() === 1" }
+          }
+        }
+      }
+    }
+  }
+}

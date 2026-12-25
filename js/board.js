@@ -1,13 +1,13 @@
 /*
- * Orapa Mine — dessin du plateau en SVG.
+ * Ilakaka Mine — dessin du plateau en SVG.
  *
- * const board = OrapaBoard.create(element, { onLabel, onCell, onHover });
+ * const board = IlakakaBoard.create(element, { onLabel, onCell, onHover });
  * board.render({ gems, ghost, marks, cellAnswers, badges, armed, highlight,
  *                beams, wrongCells, selectedGem, labelsActive });
  */
 (function (root) {
   "use strict";
-  const E = root.OrapaEngine;
+  const E = root.IlakakaEngine;
   const U = 40; // taille d'une case en unités SVG
   const M = 1.85; // marge (en cases) autour de la grille
   const VW = (E.W + 2 * M) * U;
@@ -17,7 +17,7 @@
     W: { a: "#ffffff", b: "#d8d4ca", line: "#b3ad9f", glow: "#ffffff" },
     R: { a: "#ff5a5f", b: "#c8141d", line: "#8e0c13", glow: "#ff3b44" },
     J: { a: "#ffd866", b: "#eb9a0e", line: "#b97503", glow: "#ffc23a" },
-    B: { a: "#5c9bf0", b: "#1f56aa", line: "#123d7e", glow: "#3d7fe0" },
+    B: { a: "#5c9bf0", b: "#1f56aa", line: "#a9c8ff", glow: "#3d7fe0" },
   };
 
   const POLY = {
@@ -45,9 +45,9 @@
       <filter id="${prefix}glow" filterUnits="userSpaceOnUse" x="${-M * U}" y="${-M * U}" width="${VW}" height="${VH}">
         <feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
       <pattern id="${prefix}stone" width="80" height="80" patternUnits="userSpaceOnUse">
-        <rect width="80" height="80" fill="#3c4562"/>
-        <circle cx="12" cy="18" r="1.2" fill="#46506f"/><circle cx="55" cy="40" r="1.6" fill="#353d58"/>
-        <circle cx="30" cy="66" r="1" fill="#4a5474"/><circle cx="70" cy="8" r="1.1" fill="#353d58"/>
+        <rect width="80" height="80" fill="#0b1650"/>
+        <path d="M0 80L80 0M-20 20L20 -20M60 100L100 60" stroke="#0e1b5c" stroke-width="6"/>
+        <circle cx="12" cy="18" r="1.2" fill="#2a4bd6" opacity=".6"/><circle cx="55" cy="40" r="1.4" fill="#18d8ff" opacity=".25"/>
       </pattern></defs>`;
     return s;
   }
@@ -126,7 +126,8 @@
       st = st || {};
       let s = defs(prefix);
       // Cadre
-      s += `<rect x="${px(-M + 0.12)}" y="${px(-M + 0.12)}" width="${px(E.W + 2 * M - 0.24)}" height="${px(E.H + 2 * M - 0.24)}" rx="18" class="frame"/>`;
+      s += `<rect x="${px(-M + 0.08)}" y="${px(-M + 0.08)}" width="${px(E.W + 2 * M - 0.16)}" height="${px(E.H + 2 * M - 0.16)}" rx="8" class="frame"/>`;
+      s += `<rect x="${px(-M + 0.3)}" y="${px(-M + 0.3)}" width="${px(E.W + 2 * M - 0.6)}" height="${px(E.H + 2 * M - 0.6)}" rx="4" class="stitch"/>`;
       s += `<rect x="0" y="0" width="${px(E.W)}" height="${px(E.H)}" fill="url(#${prefix}stone)" class="ground"/>`;
       // Cases impossibles à la fin (cases erronées)
       if (st.wrongCells)
@@ -191,7 +192,7 @@
           .filter(Boolean)
           .join(" ");
         s += `<g class="${cls}" data-label="${label}" role="button" aria-label="Rayon ${label}">
-          <circle cx="${px(x)}" cy="${px(y)}" r="${U * 0.42}"/>
+          <rect x="${px(x - 0.4)}" y="${px(y - 0.4)}" width="${U * 0.8}" height="${U * 0.8}" rx="4"/>
           <text x="${px(x)}" y="${px(y)}">${label}</text></g>`;
         const list = (st.badges && st.badges[label]) || [];
         const shown = list.length > 4 ? list.slice(-3) : list;
@@ -202,7 +203,7 @@
           const light = ["W", "J", "JW", "BW", "RW", "JRW", "BJW", "BRW"].includes(b.key);
           const incolore = b.hex === "transparent";
           s += `<g class="badge${b.hl ? " hl" : ""}">
-            <circle cx="${px(bx)}" cy="${px(by)}" r="${U * 0.19}" fill="${incolore ? "#273048" : b.hex}" class="${incolore ? "incolore" : ""}"/>
+            <circle cx="${px(bx)}" cy="${px(by)}" r="${U * 0.19}" fill="${incolore ? "#0b1650" : b.hex}" class="${incolore ? "incolore" : ""}"/>
             <text x="${px(bx)}" y="${px(by)}" fill="${light ? "#1b2033" : "#fff"}">${b.n}</text></g>`;
         });
         if (list.length > 4) {
@@ -216,5 +217,5 @@
     return { render, el };
   }
 
-  root.OrapaBoard = { create, gemIcon, GEM_STYLE };
+  root.IlakakaBoard = { create, gemIcon, GEM_STYLE };
 })(typeof self !== "undefined" ? self : this);

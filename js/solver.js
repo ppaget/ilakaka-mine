@@ -1,5 +1,5 @@
 /*
- * Orapa Mine — estimation de la difficulté d'une mine.
+ * Ilakaka Mine — estimation de la difficulté d'une mine.
  *
  * Idée : la difficulté = le nombre minimum de questions nécessaires pour que la
  * disposition cachée soit la SEULE compatible avec les réponses.
@@ -17,7 +17,7 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./engine.js"));
-  else root.OrapaSolver = factory(root.OrapaEngine);
+  else root.IlakakaSolver = factory(root.IlakakaEngine);
 })(typeof self !== "undefined" ? self : this, function (E) {
   "use strict";
 

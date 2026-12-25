@@ -1,10 +1,10 @@
 {
-  "name": "orapa-mine",
+  "name": "ilakaka-mine",
   "version": "1.0.0",
-  "description": "Orapa Mine : jeu de déduction (rayons et gemmes) en solo contre un bot ou à deux en local.",
+  "description": "Ilakaka Mine : jeu de déduction (rayons et gemmes) inspiré d'Orapa Mine, en solo contre un bot, à deux en local ou en ligne.",
   "private": true,
   "scripts": {
-    "test": "node tests/engine.test.js",
+    "test": "node tests/engine.test.js && node tests/net.test.js",
     "levels": "node tools/generate-levels.js",
     "start": "python3 -m http.server 8000"
   },

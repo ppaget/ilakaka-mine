@@ -1,7 +1,7 @@
 /*
- * Orapa Mine — moteur de jeu (logique pure, sans affichage).
+ * Ilakaka Mine — moteur de jeu (logique pure, sans affichage).
  *
- * Fonctionne dans le navigateur (window.OrapaEngine) et dans Node (require).
+ * Fonctionne dans le navigateur (window.IlakakaEngine) et dans Node (require).
  *
  * Conventions
  * - Grille : 10 colonnes (1..10) x 8 lignes (A..H). Case (r, c) avec r = 0..7, c = 0..9.
@@ -13,7 +13,7 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.OrapaEngine = factory();
+  else root.IlakakaEngine = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 

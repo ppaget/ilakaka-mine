@@ -1,13 +1,13 @@
 /*
- * Orapa Mine — application (écrans, modes de jeu, tableau de bord).
+ * Ilakaka Mine — application (écrans, modes de jeu, tableau de bord).
  */
 (function () {
   "use strict";
-  const E = window.OrapaEngine;
-  const S = window.OrapaSolver;
-  const ST = window.OrapaStorage;
-  const B = window.OrapaBoard;
-  const LEVELS = window.ORAPA_LEVELS || [];
+  const E = window.IlakakaEngine;
+  const S = window.IlakakaSolver;
+  const ST = window.IlakakaStorage;
+  const B = window.IlakakaBoard;
+  const LEVELS = window.ILAKAKA_LEVELS || [];
 
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
@@ -21,7 +21,7 @@
     currentView = view;
     $$(".view").forEach((v) => (v.hidden = v.id !== "view-" + view));
     $$(".topbar nav button").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
-    const render = { home: renderHome, levels: renderLevels, dashboard: renderDashboard, rules: renderRules, "duo-setup": renderDuoSetup }[view];
+    const render = { home: renderHome, levels: renderLevels, dashboard: renderDashboard, rules: renderRules, "duo-setup": renderDuoSetup, online: renderOnline }[view];
     if (render) render();
     window.scrollTo(0, 0);
   }
@@ -86,6 +86,7 @@
     reveal: "mine", // mine | guess  (après la partie)
     revealBeams: new Set(),
     allBeams: false,
+    netView: "sheet", // sheet | mine  (duo en ligne)
   };
   function resetUI() {
     ui.mode = "gem";
@@ -97,17 +98,36 @@
     ui.reveal = "mine";
     ui.revealBeams = new Set();
     ui.allBeams = false;
+    ui.netView = "sheet";
   }
 
   const newSheet = () => ({ guess: [null, null, null, null, null], marks: {}, cellAnswers: {}, history: [], proposals: 0 });
 
   function persist() {
+    if (G && G.kind === "net") {
+      if (NETC) NETC.saveSecret(G.code, { sheet: { guess: G.sheet.guess, marks: G.sheet.marks }, draft: G.place.layout });
+      return;
+    }
     if (G && !G.over) ST.saveCurrent(G);
   }
 
   // Contexte du prospecteur actuel.
   function ctx() {
     if (!G) return null;
+    if (G.kind === "net") {
+      const d = G.d;
+      if (!d) return null;
+      return {
+        sheet: G.sheet,
+        hidden: d.oppReveal ? d.oppReveal.layout : null,
+        canAsk: d.status === "play" && d.myTurn && !d.pending && !G.sending,
+        name: d.myName,
+        opponent: d.oppName,
+        p: G.p,
+        over: d.over,
+        net: d,
+      };
+    }
     if (G.kind === "solo") {
       return { sheet: G.sheet, hidden: G.level.layout, canAsk: !G.over, name: G.player, over: G.over };
     }
@@ -254,18 +274,28 @@
       ui.revealBeams.has(id) ? ui.revealBeams.delete(id) : ui.revealBeams.add(id);
       return renderGame();
     }
-    if (!c.canAsk) {
-      toast(G.kind === "duo" && G.phase === "final" ? "Dernier tour : tu ne peux que proposer une solution." : "Tu as déjà posé ta question ce tour-ci.");
-      return;
-    }
+    if (G.kind === "net" && ui.netView === "mine") return;
+    if (!c.canAsk) return toast(cannotAskMessage());
     if (ui.armed && ui.armed.type === "beam" && ui.armed.label === label) return fireBeam(label);
     ui.armed = { type: "beam", label };
     renderGame();
   }
 
+  function cannotAskMessage() {
+    if (G.kind === "net") {
+      const d = G.d;
+      if (d.status === "final") return "Dernier tour : tu ne peux que proposer une solution.";
+      if (d.pending || G.sending) return `En attente de la réponse de ${d.oppName}…`;
+      if (!d.myTurn) return `Ce n'est pas ton tour : ${d.oppName} joue.`;
+      return "La partie n'a pas encore commencé.";
+    }
+    return G.kind === "duo" && G.phase === "final" ? "Dernier tour : tu ne peux que proposer une solution." : "Tu as déjà posé ta question ce tour-ci.";
+  }
+
   function onGameCell(r, c) {
     const cx = ctx();
     if (!cx || cx.over) return;
+    if (G.kind === "net" && ui.netView === "mine") return;
     if (ui.mode === "gem") {
       if (gemTap(cx.sheet.guess, r, c)) persist();
     } else if (ui.mode === "mark") {
@@ -276,7 +306,7 @@
       else delete cx.sheet.marks[k];
       persist();
     } else if (ui.mode === "cell") {
-      if (!cx.canAsk) return toast(G.kind === "duo" && G.phase === "final" ? "Dernier tour : tu ne peux que proposer une solution." : "Tu as déjà posé ta question ce tour-ci.");
+      if (!cx.canAsk) return toast(cannotAskMessage());
       if (ui.armed && ui.armed.type === "cell" && ui.armed.r === r && ui.armed.c === c) return askCell(r, c);
       ui.armed = { type: "cell", r, c };
     }
@@ -284,12 +314,14 @@
   }
 
   function fireBeam(label) {
+    if (G.kind === "net") return netAsk("beam", label);
     const cx = ctx();
     const t = E.trace(hiddenGrid(cx.hidden), label);
     cx.sheet.history.push({ n: cx.sheet.history.length + 1, type: "beam", from: label, to: t.to, key: t.key });
     afterQuestion();
   }
   function askCell(r, c) {
+    if (G.kind === "net") return netAsk("cell", E.cellName(r, c));
     const cx = ctx();
     const col = E.queryCell(hiddenGrid(cx.hidden), r, c);
     const k = key(r, c);
@@ -330,21 +362,30 @@
     const cx = ctx();
     if (!cx) return;
     const sheet = cx.sheet;
+    const netMine = G.kind === "net" && ui.netView === "mine";
+    const list = netMine ? cx.net.oppHistory : sheet.history;
     const hl = new Set();
     if (ui.highlight != null) {
-      const h = sheet.history.find((x) => x.n === ui.highlight);
+      const h = list.find((x) => x.n === ui.highlight);
       if (h && h.type === "beam") {
         hl.add(h.from);
         hl.add(h.to);
       }
     }
     const st = {
-      badges: badgesFor(sheet.history),
+      badges: badgesFor(list),
       highlight: hl,
       armed: ui.armed,
-      labelsActive: cx.canAsk || cx.over,
+      labelsActive: (cx.canAsk || (cx.over && !!cx.hidden)) && !netMine,
     };
-    if (cx.over) {
+    if (netMine) {
+      // Ma propre mine, avec les questions de l'adversaire.
+      const ca = {};
+      list.forEach((h) => h.type === "cell" && (ca[key(h.r, h.c)] = h.color));
+      st.gems = NETC.secret(G.code).layout || [];
+      st.cellAnswers = ca;
+      st.armed = null;
+    } else if (cx.over && cx.hidden) {
       const cmp = E.compare(sheet.guess, cx.hidden);
       const grid = hiddenGrid(cx.hidden);
       st.wrongCells = cmp.wrongCells;
@@ -366,8 +407,8 @@
       st.gems = sheet.guess;
       st.marks = sheet.marks;
       st.cellAnswers = sheet.cellAnswers;
-      st.selectedGem = ui.selectedGem;
-      st.ghost = ghostFor(sheet.guess);
+      st.selectedGem = cx.over ? null : ui.selectedGem;
+      st.ghost = cx.over ? null : ghostFor(sheet.guess);
     }
     gameBoard.render(st);
   }
@@ -384,6 +425,12 @@
       $("#game-sub").innerHTML = info
         ? `<span class="pill lvl-${info.id}">${info.name}</span> Le bot y arrive en <b>${lv.total}</b> question${lv.total > 1 ? "s" : ""} · ${esc(G.player)}`
         : `Calcul de la difficulté… · ${esc(G.player)}`;
+    } else if (G.kind === "net") {
+      const d = cx.net;
+      $("#game-title").textContent = d.over ? "Partie terminée" : d.myTurn ? "À toi de jouer" : `Au tour de ${d.oppName}`;
+      $("#game-sub").innerHTML = `En ligne · code <b>${G.code}</b> · contre <b>${esc(d.oppName)}</b> ${presence(d)}${
+        d.status === "final" ? ' · <span class="pill warn">dernier tour</span>' : ""
+      }`;
     } else {
       $("#game-title").textContent = G.over ? `Partie de ${cx.name}` : `Tour de ${cx.name}`;
       $("#game-sub").innerHTML = G.over
@@ -396,14 +443,19 @@
     const last = sheet.history[sheet.history.length - 1];
     const ac = $("#answer-card");
     ac.classList.toggle("fresh", !!last);
-    if (cx.over) ac.innerHTML = "Partie terminée. Touche le bord ou une question pour afficher le trajet des rayons dans la vraie mine.";
+    if (G.kind === "net" && ui.netView === "mine")
+      ac.innerHTML = `Ta mine, telle que <b>${esc(cx.opponent)}</b> la cherche : ses ${cx.net.oppHistory.length} question(s) sont numérotées sur le bord.`;
+    else if (G.kind === "net" && cx.over && !cx.hidden) ac.innerHTML = `En attente de la révélation de la mine de <b>${esc(cx.opponent)}</b>…`;
+    else if (cx.over) ac.innerHTML = "Partie terminée. Touche le bord ou une question pour afficher le trajet des rayons dans la vraie mine.";
+    else if (G.kind === "net" && (cx.net.myPending || G.sending))
+      ac.innerHTML = `⏳ ${netPendingText(cx.net)}<div class="small muted">${cx.net.other.online ? "" : `${esc(cx.opponent)} est hors ligne : la réponse arrivera dès qu'il ou elle rouvrira la partie.`}</div>`;
     else if (G.kind === "duo" && G.turnUsed) ac.innerHTML = answerHTML(last) + `<div class="small muted">Mémorise la réponse, puis passe l'appareil.</div>`;
     else if (last) ac.innerHTML = answerHTML(last);
     else ac.innerHTML = "Touche un numéro ou une lettre du bord pour envoyer un rayon (deux fois pour confirmer).";
 
     // Barre d'action (confirmation)
     const ab = $("#action-bar");
-    if (ui.armed && !cx.over) {
+    if (ui.armed && !cx.over && !(G.kind === "net" && ui.netView === "mine")) {
       ab.hidden = false;
       ab.innerHTML =
         ui.armed.type === "beam"
@@ -423,12 +475,22 @@
 
     // Outils
     const tools = $("#game-tools");
-    if (cx.over) {
-      tools.innerHTML = `<div class="tool-group">
+    const netToggle =
+      G.kind === "net"
+        ? `<div class="tool-group">
+        <button class="tool ${ui.netView === "sheet" ? "on" : ""}" data-net="sheet"><span>📝</span><small>Ma feuille</small></button>
+        <button class="tool ${ui.netView === "mine" ? "on" : ""}" data-net="mine"><span>⛏️</span><small>Ma mine</small></button></div>`
+        : "";
+    if (G.kind === "net" && (ui.netView === "mine" || (cx.over && !cx.hidden))) {
+      tools.innerHTML = netToggle;
+      tools.onclick = netToggleClick;
+    } else if (cx.over) {
+      tools.innerHTML = netToggle + `<div class="tool-group">
         <button class="tool ${ui.reveal === "mine" ? "on" : ""}" data-reveal="mine"><span>💎</span><small>Vraie mine</small></button>
         <button class="tool ${ui.reveal === "guess" ? "on" : ""}" data-reveal="guess"><span>📝</span><small>Ma feuille</small></button>
         <button class="tool ${ui.allBeams ? "on" : ""}" data-reveal="beams"><span>〰︎</span><small>Mes rayons</small></button></div>`;
       tools.onclick = (ev) => {
+        if (netToggleClick(ev)) return;
         const t = ev.target.closest("[data-reveal]");
         if (!t) return;
         if (t.dataset.reveal === "beams") ui.allBeams = !ui.allBeams;
@@ -436,18 +498,25 @@
         renderGame();
       };
     } else {
-      tools.innerHTML = toolbarHTML(sheet.guess, true);
+      tools.innerHTML = netToggle + toolbarHTML(sheet.guess, true);
       bindToolbar(tools, () => ctx().sheet.guess, (changed) => {
         if (changed) persist();
         renderGame();
       });
+      if (G.kind === "net") {
+        const inner = tools.onclick;
+        tools.onclick = (ev) => (netToggleClick(ev) ? null : inner(ev));
+      }
     }
 
     // Historique
-    $("#history-hint").textContent = cx.over ? "touche pour voir le trajet" : "";
+    const netMineView = G.kind === "net" && ui.netView === "mine";
+    const histList = netMineView ? cx.net.oppHistory : sheet.history;
+    $("#history-title").textContent = netMineView ? `Questions de ${cx.opponent}` : "Questions";
+    $("#history-hint").textContent = cx.over && cx.hidden && !netMineView ? "touche pour voir le trajet" : "";
     const hist = $("#history");
-    hist.innerHTML = sheet.history.length
-      ? sheet.history
+    hist.innerHTML = histList.length
+      ? histList
           .slice()
           .reverse()
           .map((h) => {
@@ -476,7 +545,7 @@
       const li = ev.target.closest("li[data-n]");
       if (!li) return;
       const n = Number(li.dataset.n);
-      if (cx.over) {
+      if (cx.over && cx.hidden && !netMineView) {
         ui.revealBeams.has(n) ? ui.revealBeams.delete(n) : ui.revealBeams.add(n);
         renderGame();
       } else {
@@ -494,6 +563,7 @@
     const el = $("#game-actions");
     const placed = cx.sheet.guess.filter(Boolean).length;
     let s = "";
+    if (G.kind === "net") return renderNetActions(el, cx, placed);
     if (G.kind === "solo") {
       if (!G.over) {
         s += `<button class="btn primary" data-a="propose" ${placed < 5 ? "disabled" : ""}>Valider ma proposition</button>
@@ -556,6 +626,7 @@
     if (guess.some((p) => !p)) return toast("Place les 5 gemmes avant de proposer.");
     const v = E.validate(guess);
     const go = () => {
+      if (G.kind === "net") return netPropose(guess);
       const cmp = E.compare(guess, cx.hidden);
       if (G.kind === "solo") soloProposal(cmp.correct);
       else duoProposal(cmp.correct);
@@ -575,6 +646,7 @@
 
   // =============================================================== Solo
   function startSolo(level) {
+    stopNet();
     resetUI();
     if (!level) {
       const layout = E.randomLayout();
@@ -657,6 +729,7 @@
   function startDuo(a, b, opts) {
     ST.ensurePlayer(a);
     ST.ensurePlayer(b);
+    stopNet();
     resetUI();
     const first = opts.randomFirst ? (Math.random() < 0.5 ? 0 : 1) : 0;
     G = {
@@ -783,10 +856,14 @@
   }
 
   // =============================================================== Duo : écran de placement
+  function placeTarget() {
+    return G.kind === "net" ? G.place : G.players[G.placing];
+  }
+
   const placeBoard = B.create($("#place-board"), {
     onLabel: () => {},
     onCell: (r, c) => {
-      const layout = G.players[G.placing].layout;
+      const layout = placeTarget().layout;
       if (gemTap(layout, r, c)) placeChanged();
       renderPlace();
     },
@@ -797,7 +874,7 @@
   });
 
   function renderPlaceBoard() {
-    const layout = G.players[G.placing].layout;
+    const layout = placeTarget().layout;
     const v = E.validate(layout);
     const bad = new Set();
     v.errors.forEach((e) => e.gems.forEach((g) => bad.add(g)));
@@ -807,7 +884,7 @@
 
   let difficultyTimer = null;
   function placeChanged() {
-    const pl = G.players[G.placing];
+    const pl = placeTarget();
     pl.difficulty = null;
     persist();
     if (G.computeDifficulty) {
@@ -819,7 +896,7 @@
   }
 
   function computePlaceDifficulty() {
-    const pl = G.players[G.placing];
+    const pl = placeTarget();
     const box = $("#place-difficulty");
     box.innerHTML = `<p class="muted">Calcul en cours…</p>`;
     setTimeout(() => {
@@ -835,7 +912,7 @@
   }
 
   function renderPlaceDifficulty() {
-    const pl = G.players[G.placing];
+    const pl = placeTarget();
     const box = $("#place-difficulty");
     const d = pl.difficulty;
     if (!d) {
@@ -850,11 +927,11 @@
   }
 
   function renderPlace() {
-    const pl = G.players[G.placing];
+    const pl = placeTarget();
     $("#place-title").textContent = `${pl.name} : place tes gemmes`;
     const tools = $("#place-tools");
     tools.innerHTML = toolbarHTML(pl.layout, false);
-    bindToolbar(tools, () => G.players[G.placing].layout, (changed) => {
+    bindToolbar(tools, () => placeTarget().layout, (changed) => {
       if (changed) placeChanged();
       renderPlace();
     });
@@ -873,19 +950,20 @@
   }
 
   $("#btn-place-random").addEventListener("click", () => {
-    G.players[G.placing].layout = E.randomLayout();
+    placeTarget().layout = E.randomLayout();
     placeChanged();
     renderPlace();
   });
   $("#btn-place-clear").addEventListener("click", () => {
-    G.players[G.placing].layout = [null, null, null, null, null];
+    placeTarget().layout = [null, null, null, null, null];
     placeChanged();
     renderPlace();
   });
   $("#btn-difficulty").addEventListener("click", computePlaceDifficulty);
   $("#btn-place-done").addEventListener("click", () => {
-    if (!E.validate(G.players[G.placing].layout).ok) return;
+    if (!E.validate(placeTarget().layout).ok) return;
     clearTimeout(difficultyTimer);
+    if (G.kind === "net") return netCommitMine();
     if (G.placing === 0) {
       G.placing = 1;
       persist();
@@ -903,14 +981,15 @@
     if (ev.target.closest("input, select, textarea") || $("#dialog").open) return;
     let layout = null;
     let after = null;
-    if (currentView === "game" && G && !ctx().over) {
+    const cxk = G ? ctx() : null;
+    if (currentView === "game" && cxk && !cxk.over && !(G.kind === "net" && ui.netView === "mine")) {
       layout = ctx().sheet.guess;
       after = (changed) => {
         if (changed) persist();
         renderGame();
       };
     } else if (currentView === "place" && G) {
-      layout = G.players[G.placing].layout;
+      layout = placeTarget().layout;
       after = (changed) => {
         if (changed) placeChanged();
         renderPlace();
@@ -949,6 +1028,11 @@
           ? ` · Solo, ${cur.level.id ? "mine n°" + cur.level.id : "mine aléatoire"}, ${cur.sheet.history.length} question(s)`
           : ` · Duo, ${cur.players[0].name} contre ${cur.players[1].name}`;
     }
+    const netGames = NET.localSecrets.all ? Object.values(NET.localSecrets.all()).filter((g) => g.status && g.status !== "over") : [];
+    if (netGames.length) {
+      const mine = netGames.filter((g) => g.myTurn).length;
+      $("#online-card-text").textContent = `${netGames.length} partie${netGames.length > 1 ? "s" : ""} en cours${mine ? ` · ${mine} où c'est à toi` : ""}.`;
+    }
     $("#hero-gems").innerHTML = [0, 1, 2, 3, 4].map((g) => `<span style="--i:${g}">${B.gemIcon(g, (g * 3) % E.GEMS[g].orientations.length, 64)}</span>`).join("");
   }
   $("#player-select").addEventListener("change", (ev) => ST.setCurrentPlayer(ev.target.value));
@@ -960,6 +1044,7 @@
     }
   });
   $("#btn-resume").addEventListener("click", () => {
+    stopNet();
     G = ST.current;
     if (!G) return;
     resetUI();
@@ -1049,7 +1134,7 @@
       }
     const tile = (label, value, sub) => `<div class="tile"><span class="tile-label">${label}</span><span class="tile-value">${value}</span>${sub ? `<span class="tile-sub">${sub}</span>` : ""}</div>`;
     let s = `<div class="tiles">
-      ${tile("Parties", games.length, `${games.filter((g) => g.mode === "solo").length} solo · ${games.filter((g) => g.mode === "duo").length} duo`)}
+      ${tile("Parties", games.length, `${games.filter((g) => g.mode === "solo").length} solo · ${games.filter((g) => g.mode === "duo").length} duo · ${games.filter((g) => g.mode === "net").length} en ligne`)}
       ${tile("Victoires", Math.round((100 * wins.length) / games.length) + " %", `${wins.length} gagnée${wins.length > 1 ? "s" : ""}`)}
       ${tile("Questions / victoire", fmt(avg(soloWins.map((g) => g.questions))), "en solo, en moyenne")}
       ${tile("Écart à l'optimum", gaps.length ? (avg(gaps) >= 0 ? "+" : "") + fmt(avg(gaps)) : "–", "en solo, par rapport au bot")}
@@ -1082,7 +1167,7 @@
           const w = gs.filter((g) => g.result === "win");
           let st = 0;
           for (const v of Object.values(ST.progress(p))) st += v.stars || 0;
-          return { p, n: gs.length, w: w.length, q: avg(w.map((g) => g.questions)), st, duoW: w.filter((g) => g.mode === "duo").length };
+          return { p, n: gs.length, w: w.length, q: avg(w.map((g) => g.questions)), st, duoW: w.filter((g) => g.mode !== "solo").length };
         })
         .filter((r) => r.n)
         .sort((a, b) => b.st - a.st || b.w - a.w);
@@ -1103,7 +1188,7 @@
           const d = new Date(g.date);
           const mine = g.mode === "solo" ? (g.levelId ? "n°" + g.levelId : "aléatoire") : "vs " + esc(g.opponent);
           return `<tr><td>${d.toLocaleDateString("fr-FR")} ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</td>
-            <td>${esc(g.player)}</td><td>${g.mode === "solo" ? "Solo" : "Duo"}</td><td>${mine} ${g.difficulty ? `<span class="pill small lvl-${g.difficulty}">${levelInfo(g.difficulty).name}</span>` : ""}</td>
+            <td>${esc(g.player)}</td><td>${MODE_TXT[g.mode] || g.mode}${g.mode === "net" && g.verified === false ? " ⚠️" : ""}</td><td>${mine} ${g.difficulty ? `<span class="pill small lvl-${g.difficulty}">${levelInfo(g.difficulty).name}</span>` : ""}</td>
             <td>${g.questions}</td><td>${g.optimum == null ? "–" : g.optimum}</td><td class="res-${g.result}">${resTxt[g.result]}</td><td>${formatDuration(g.durationSec)}</td></tr>`;
         })
         .join("")}</tbody></table></div></div>`;
@@ -1111,8 +1196,12 @@
     bindChart(recent);
   }
 
+  const MODE_TXT = { solo: "Solo", duo: "Duo", net: "En ligne" };
+
   function formatDuration(sec) {
     if (sec == null) return "–";
+    if (sec >= 86400) return `${Math.round(sec / 86400)} j`;
+    if (sec >= 3600) return `${Math.floor(sec / 3600)} h ${String(Math.floor((sec % 3600) / 60)).padStart(2, "0")}`;
     const m = Math.floor(sec / 60);
     return m ? `${m} min ${String(sec % 60).padStart(2, "0")}` : `${sec} s`;
   }
@@ -1153,7 +1242,7 @@
       if (!g) return (tip.hidden = true);
       const d = games[Number(g.dataset.i)];
       const date = new Date(d.date).toLocaleDateString("fr-FR");
-      tip.innerHTML = `<b>${d.mode === "solo" ? (d.levelId ? "Mine n°" + d.levelId : "Mine aléatoire") : "Duo vs " + esc(d.opponent)}</b><br>${esc(d.player)} · ${date}<br>
+      tip.innerHTML = `<b>${d.mode === "solo" ? (d.levelId ? "Mine n°" + d.levelId : "Mine aléatoire") : (d.mode === "net" ? "En ligne vs " : "Duo vs ") + esc(d.opponent)}</b><br>${esc(d.player)} · ${date}<br>
         ${d.questions} question${d.questions > 1 ? "s" : ""}${d.optimum != null ? ` · optimum ${d.optimum}` : ""} · ${{ win: "gagnée", loss: "perdue", tie: "égalité" }[d.result]}`;
       tip.hidden = false;
       const box = svg.parentElement.getBoundingClientRect();
@@ -1171,7 +1260,7 @@
     const blob = new Blob([ST.exportJSON()], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `orapa-mine-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `ilakaka-mine-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1240,6 +1329,405 @@
         <li>Sur Mac : <kbd>1</kbd>–<kbd>5</kbd> choisir une gemme, <kbd>R</kbd> tourner, <kbd>Suppr</kbd> retirer, <kbd>Entrée</kbd> confirmer, <kbd>Échap</kbd> annuler.</li></ul></div>`;
   }
 
+  // =============================================================== Duo en ligne
+  const NET = window.IlakakaNet;
+  let NETC = null; // client réseau (après connexion)
+  let netReady = null;
+  let netStop = null;
+  const netConfigured = () => !!(window.ILAKAKA_NET_BACKEND_FACTORY || window.ILAKAKA_FIREBASE_CONFIG);
+  const emptyLayout = () => [null, null, null, null, null];
+  const NET_STATUS = { waiting: "en attente d'un adversaire", placing: "placement des gemmes", play: "en cours", final: "dernier tour", over: "terminée" };
+
+  function ensureNet() {
+    if (!netReady) {
+      netReady = (async () => {
+        let backend;
+        if (window.ILAKAKA_NET_BACKEND_FACTORY) backend = window.ILAKAKA_NET_BACKEND_FACTORY();
+        else {
+          if (location.protocol === "file:") throw new Error("Le mode en ligne fonctionne depuis le site publié (https), pas en ouvrant le fichier index.html.");
+          backend = await NET.firebaseBackend(window.ILAKAKA_FIREBASE_CONFIG);
+        }
+        const client = NET.createClient(backend, NET.localSecrets);
+        await client.init();
+        NETC = client;
+        return client;
+      })().catch((e) => {
+        netReady = null;
+        throw e;
+      });
+    }
+    return netReady;
+  }
+
+  function stopNet() {
+    if (netStop) netStop();
+    netStop = null;
+    document.title = "Ilakaka Mine";
+  }
+
+  function presence(d) {
+    return d.other && d.other.uid ? `<span class="presence ${d.other.online ? "on" : ""}">${d.other.online ? "en ligne" : "hors ligne"}</span>` : "";
+  }
+
+  function netPendingText(d) {
+    const m = d.myPending;
+    if (!m) return "Envoi…";
+    if (m.type === "beam") return `Rayon <b>${m.q}</b> envoyé : en attente de la réponse de ${esc(d.oppName)}…`;
+    if (m.type === "cell") return `Question « qu'y a-t-il en <b>${m.q}</b> ? » envoyée : en attente de ${esc(d.oppName)}…`;
+    return `Proposition envoyée : ${esc(d.oppName)} vérifie…`;
+  }
+
+  function netToggleClick(ev) {
+    const t = ev.target.closest("[data-net]");
+    if (!t) return false;
+    ui.netView = t.dataset.net;
+    ui.armed = null;
+    ui.highlight = null;
+    renderGame();
+    return true;
+  }
+
+  // ---------------------------------------------------------- Écran « Duo en ligne »
+  async function renderOnline() {
+    const ok = netConfigured();
+    $("#online-unconfigured").hidden = ok;
+    $("#online-main").hidden = !ok;
+    if (!ok) return;
+    const name = $("#net-name");
+    if (!name.value) name.value = ST.currentPlayer;
+    const box = $("#online-games");
+    box.innerHTML = `<p class="muted small">Connexion…</p>`;
+    try {
+      await ensureNet();
+    } catch (e) {
+      box.innerHTML = `<p class="err-text">${esc(e.message)}</p>`;
+      return;
+    }
+    const list = NET.localSecrets.list(NETC.uid).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    box.innerHTML = list.length
+      ? `<ul class="net-games">${list
+          .map((g) => {
+            const st = g.status || "waiting";
+            const turn = g.myTurn && st !== "over" ? `<span class="pill warn">à toi</span>` : "";
+            return `<li><div><b class="mono">${g.code}</b> ${g.oppName ? "contre " + esc(g.oppName) : ""} ${turn}
+              <div class="small muted">${NET_STATUS[st] || st}</div></div>
+              <div class="row"><button class="btn" data-open="${g.code}">Ouvrir</button>${
+                st === "over" ? `<button class="btn ghost" data-forget="${g.code}" title="Retirer de la liste">✕</button>` : ""
+              }</div></li>`;
+          })
+          .join("")}</ul>`
+      : `<p class="muted small">Aucune partie pour l'instant.</p>`;
+    box.onclick = (ev) => {
+      const o = ev.target.closest("[data-open]");
+      const f = ev.target.closest("[data-forget]");
+      if (o) openNetGame(o.dataset.open);
+      if (f) {
+        NET.localSecrets.remove(f.dataset.forget, NETC.uid);
+        renderOnline();
+      }
+    };
+  }
+
+  function netName() {
+    const name = ($("#net-name").value || "").trim().slice(0, 24) || ST.currentPlayer;
+    ST.setCurrentPlayer(name);
+    return name;
+  }
+
+  $("#net-create").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = ev.target.querySelector("button");
+    btn.disabled = true;
+    try {
+      await ensureNet();
+      const { code } = await NETC.createRoom(netName());
+      NETC.saveSecret(code, { computeDifficulty: $("#net-difficulty").checked });
+      openNetGame(code);
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("#net-join").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const code = NET.normalizeCode($("#net-code").value);
+    if (code.length !== NET.CODE_LENGTH) return toast(`Le code fait ${NET.CODE_LENGTH} caractères.`);
+    const btn = ev.target.querySelector("button");
+    btn.disabled = true;
+    try {
+      await ensureNet();
+      await NETC.joinRoom(code, netName());
+      NETC.saveSecret(code, { computeDifficulty: $("#net-difficulty").checked });
+      $("#net-code").value = "";
+      openNetGame(code);
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $("#net-code").addEventListener("input", (ev) => (ev.target.value = NET.normalizeCode(ev.target.value)));
+
+  // ---------------------------------------------------------- Salle d'attente
+  function joinLink(code) {
+    return `${location.origin}${location.pathname}#rejoindre=${code}`;
+  }
+  function showLobby(title, text, opts) {
+    opts = opts || {};
+    $("#lobby-title").textContent = title;
+    $("#lobby-text").innerHTML = text || "";
+    $("#lobby-icon").textContent = opts.icon || "🌐";
+    $("#lobby-share").hidden = !opts.share;
+    if (opts.share) {
+      $("#lobby-code").textContent = G.code;
+      $("#lobby-link").textContent = joinLink(G.code);
+      $("#lobby-native-share").hidden = !navigator.share;
+    }
+    if (currentView !== "lobby") go("lobby");
+  }
+  $("#lobby-copy").addEventListener("click", async () => {
+    const link = joinLink(G.code);
+    try {
+      await navigator.clipboard.writeText(link);
+      toast("Lien copié : envoie-le à ton adversaire.");
+    } catch (e) {
+      prompt("Copie ce lien :", link);
+    }
+  });
+  $("#lobby-native-share").addEventListener("click", () =>
+    navigator
+      .share({ title: "Ilakaka Mine", text: `Viens jouer à Ilakaka Mine avec moi ! Code : ${G.code}`, url: joinLink(G.code) })
+      .catch(() => {})
+  );
+
+  // ---------------------------------------------------------- Ouvrir / suivre une partie
+  async function openNetGame(code) {
+    await ensureNet();
+    stopNet();
+    resetUI();
+    const s = NETC.secret(code);
+    if (!s) return toast("Partie inconnue sur cet appareil.");
+    G = {
+      kind: "net",
+      code,
+      p: s.p,
+      sheet: { guess: (s.sheet && s.sheet.guess) || emptyLayout(), marks: (s.sheet && s.sheet.marks) || {}, cellAnswers: {}, history: [], proposals: 0 },
+      place: { name: s.name || ST.currentPlayer, layout: s.draft || emptyLayout(), difficulty: null },
+      computeDifficulty: s.computeDifficulty !== false,
+      room: null,
+      d: null,
+      over: false,
+    };
+    showLobby("Connexion à la partie…", "");
+    netStop = NETC.watch(code, syncNet);
+  }
+
+  function syncNet(room) {
+    if (!G || G.kind !== "net") return;
+    if (!room) return showLobby("Partie introuvable", "Cette partie n'existe plus.", { icon: "❓" });
+    const prev = G.d;
+    const d = NET.derive(room, G.p);
+    G.room = room;
+    G.d = d;
+    G.over = d.over;
+
+    // Feuille : questions et réponses reçues
+    G.sheet.history = d.history;
+    const ca = {};
+    for (const h of d.history) {
+      if (h.type !== "cell") continue;
+      const k = key(h.r, h.c);
+      ca[k] = h.color;
+      if (!h.color && !G.sheet.marks[k]) G.sheet.marks[k] = "x";
+    }
+    G.sheet.cellAnswers = ca;
+    G.sheet.proposals = d.proposals.filter((m) => m.by === G.p).length;
+    const s = NETC.saveSecret(G.code, { status: d.status, oppName: d.oppName, myTurn: d.myTurn });
+
+    // Notifications
+    if (prev && !prev.myTurn && d.myTurn && !d.over) {
+      toast(d.status === "final" ? "Dernier tour : propose ta solution !" : "À toi de jouer !");
+      if (navigator.vibrate) navigator.vibrate(80);
+    }
+    document.title = d.myTurn && !d.over ? "● À toi de jouer · Ilakaka Mine" : "Ilakaka Mine";
+    if (prev) {
+      const before = prev.proposals.filter((m) => m.by === G.p && m.answer).length;
+      const mine = d.proposals.filter((m) => m.by === G.p && m.answer);
+      if (mine.length > before && mine[mine.length - 1].answer.correct && d.status === "final")
+        dialog(`<div class="result win"><h3>Proposition correcte !</h3><p>Comme tu as commencé, ${esc(d.oppName)} a droit à un dernier tour pour proposer et obtenir l'égalité.</p></div>`);
+    }
+
+    // Aiguillage entre salle d'attente, placement et partie
+    const inNet = ["lobby", "place", "game"].includes(currentView);
+    if (d.status === "waiting") {
+      if (inNet)
+        showLobby("En attente de ton adversaire", "Envoie-lui ce code ou ce lien. La partie démarre dès qu'il ou elle la rejoint.", { share: true, icon: "📨" });
+    } else if (d.status === "placing") {
+      if (!s.layout) {
+        if (inNet && currentView !== "place") go("place");
+        if (currentView === "place") renderPlace();
+      } else if (inNet)
+        showLobby("Ta mine est prête", `En attente que <b>${esc(d.oppName)}</b> termine son placement… ${presence(d)}`, { icon: "⏳" });
+    } else if (inNet) {
+      if (currentView !== "game") go("game");
+      renderGame();
+    }
+    if (d.over) finishNet(d);
+  }
+
+  async function netAsk(type, q) {
+    if (G.sending) return;
+    G.sending = true;
+    ui.armed = null;
+    renderGame();
+    try {
+      await NETC.ask(G.code, type, q);
+    } catch (e) {
+      toast("Envoi impossible : " + e.message);
+    } finally {
+      G.sending = false;
+      if (currentView === "game") renderGame();
+    }
+  }
+
+  async function netPropose(guess) {
+    if (!G.d.myTurn || G.d.pending || G.sending) return toast(cannotAskMessage());
+    G.sending = true;
+    renderGame();
+    try {
+      await NETC.propose(G.code, guess);
+    } catch (e) {
+      toast("Envoi impossible : " + e.message);
+    } finally {
+      G.sending = false;
+      if (currentView === "game") renderGame();
+    }
+  }
+
+  async function netCommitMine() {
+    const btn = $("#btn-place-done");
+    btn.disabled = true;
+    try {
+      await NETC.commitMine(G.code, G.place.layout);
+      NETC.saveSecret(G.code, { draft: null });
+      if (G.room) syncNet(G.room);
+    } catch (e) {
+      toast("Envoi impossible : " + e.message);
+      btn.disabled = false;
+    }
+  }
+
+  function netResult(d) {
+    const me = G.p;
+    const r = d.result || {};
+    const opp = esc(d.oppName);
+    const head = d.winner === null ? "Égalité !" : d.winner === me ? "🏆 Victoire !" : "Défaite";
+    const why = {
+      abandon: r.by === me ? "Tu as abandonné." : `${opp} a abandonné.`,
+      proposition: d.winner === me ? `${opp} s'est trompé·e de proposition.` : "Ta proposition était fausse.",
+      trouve: d.winner === me ? "Tu as trouvé la mine !" : `${opp} a trouvé ta mine.`,
+      egalite: "Vous avez trouvé tous les deux : rejouez pour vous départager !",
+      pass: d.winner === me ? `${opp} n'a pas trouvé au dernier tour.` : "Tu n'as pas trouvé au dernier tour.",
+    }[r.reason] || "";
+    return { head, why };
+  }
+
+  function verificationHTML(v, d) {
+    if (!v || v.ok === null) return `<p class="small muted">Vérification en attente de la révélation de la mine de ${esc(d.oppName)}…</p>`;
+    if (v.ok) return `<p class="small verified">✓ Partie vérifiée : la mine de ${esc(d.oppName)} correspond à son empreinte et toutes ses réponses étaient exactes.</p>`;
+    return `<div class="small err-text">⚠️ Incohérences détectées :<ul>${v.issues.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
+  }
+
+  async function finishNet(d) {
+    const s = NETC.secret(G.code);
+    if (s.recorded || G.finishing || !d.oppReveal) return;
+    G.finishing = true;
+    const code = G.code;
+    try {
+      const v = await NET.verify(G.room, G.p);
+      let diff = null;
+      try {
+        diff = S.estimateDifficulty(d.oppReveal.layout);
+      } catch (e) {
+        diff = null;
+      }
+      ST.ensurePlayer(d.myName);
+      ST.addGame({
+        mode: "net",
+        player: d.myName,
+        opponent: d.oppName,
+        difficulty: diff && diff.level,
+        optimum: diff && diff.total,
+        questions: d.history.length,
+        beams: d.history.filter((h) => h.type === "beam").length,
+        cells: d.history.filter((h) => h.type === "cell").length,
+        proposals: G.sheet.proposals,
+        result: d.winner === null ? "tie" : d.winner === G.p ? "win" : "loss",
+        verified: v.ok,
+        durationSec: s.createdAt ? Math.round((Date.now() - s.createdAt) / 1000) : null,
+      });
+      NETC.saveSecret(code, { recorded: true, verification: v });
+      if (G && G.code === code && currentView === "game") {
+        ui.reveal = "mine";
+        renderGame();
+        const res = netResult(d);
+        dialog(`<div class="result ${d.winner === G.p ? "win" : ""}"><h3>${res.head}</h3><p>${res.why}</p>${verificationHTML(v, d)}
+          <p class="small muted">Touche « Vraie mine » puis le bord pour revoir les trajets des rayons dans la mine de ${esc(d.oppName)}.</p></div>`);
+      }
+    } finally {
+      if (G) G.finishing = false;
+    }
+  }
+
+  function renderNetActions(el, cx, placed) {
+    const d = cx.net;
+    const opp = esc(d.oppName);
+    let s = "";
+    if (d.over) {
+      const res = netResult(d);
+      const v = NETC.secret(G.code).verification;
+      s += `<p><b>${res.head}</b> ${res.why}</p>${verificationHTML(v, d)}
+        <button class="btn primary" data-a="netnew">Nouvelle partie en ligne</button>
+        <button class="btn ghost" data-go="home">Menu</button>`;
+    } else if (d.status === "final") {
+      s += d.myTurn
+        ? `<p class="small"><b>${opp}</b> a trouvé ta mine ! C'est ton dernier tour : propose ta solution pour arracher l'égalité.</p>
+          <button class="btn primary" data-a="propose" ${placed < 5 || d.pending ? "disabled" : ""}>Proposer ma solution</button>
+          <button class="btn ghost" data-a="netpass">Je n'ai pas trouvé</button>`
+        : `<p>Tu as trouvé ! <b>${opp}</b> a un dernier tour pour égaliser… ${presence(d)}</p>`;
+    } else if (d.myPending || G.sending) {
+      s += `<p>⏳ ${netPendingText(d)}</p>`;
+    } else if (d.myTurn) {
+      s += `<button class="btn primary" data-a="propose" ${placed < 5 ? "disabled" : ""}>Proposer ma solution</button>
+        <p class="small muted">Une question par tour : un rayon, une case, ou une proposition. Une proposition fausse fait perdre immédiatement.</p>`;
+    } else {
+      s += `<p>Au tour de <b>${opp}</b> ${presence(d)}</p><p class="small muted">Tu peux continuer à remplir ta feuille. Tu recevras « À toi de jouer » sur cette page.</p>`;
+    }
+    if (!d.over) s += `<button class="btn danger ghost" data-a="netquit">Abandonner</button><p class="small muted">Code de la partie : <b class="mono">${G.code}</b></p>`;
+    el.innerHTML = s;
+    el.onclick = (ev) => {
+      const a = ev.target.closest("[data-a]");
+      if (!a || a.disabled) return;
+      const act = a.dataset.a;
+      if (act === "propose") propose();
+      else if (act === "netpass") NETC.pass(G.code).catch((e) => toast(e.message));
+      else if (act === "netnew") go("online");
+      else if (act === "netquit")
+        dialog(`<h3>Abandonner ?</h3><p>${opp} gagnera la partie.</p>`, [
+          { label: "Abandonner", cls: "danger", action: () => NETC.abandon(G.code).catch((e) => toast(e.message)) },
+          { label: "Continuer", cls: "ghost" },
+        ]);
+    };
+  }
+
   // =============================================================== Démarrage
-  go("home");
+  const joinMatch = /rejoindre=([A-Za-z0-9]+)/.exec(location.hash);
+  if (joinMatch) {
+    history.replaceState(null, "", location.pathname + location.search);
+    go("online");
+    $("#net-code").value = NET.normalizeCode(joinMatch[1]);
+    toast("Indique ton nom puis touche « Rejoindre ».");
+  } else go("home");
 })();
