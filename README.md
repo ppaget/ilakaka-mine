@@ -19,7 +19,7 @@ c'est pour cela que le bleu saphir domine l'interface.
 
 **Jouer en ligne :** <https://ppaget.github.io/ilakaka-mine/>
 
-## ⚠️ Avertissement : projet de fan non officiel
+## ⚠️ Avertissement : projet non officiel
 
 - **Ilakaka Mine est un hommage non officiel, gratuit et sans but commercial** au jeu de société
   _Orapa Mine_, créé par **Junghee Choi & Wanjin Gill** et édité par **Gameology** (et **Miraludo** pour l'édition française).
